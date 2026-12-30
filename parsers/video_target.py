@@ -1,0 +1,226 @@
+from __future__ import annotations
+from configparser import ConfigParser
+import re
+import sys
+from typing import TYPE_CHECKING
+
+from hytils import lightcyan, lightgrey, red
+
+from .types.effect import Effect
+from .types.effects import Effects
+from .types.chapter import (
+    Chapter,
+    OP_ED_CHAPTERS,
+    NON_CREDIT_CHAPTERS,
+    EPISODE_CHAPTERS,
+)
+from .types.video import ChapterVideo, VideoSrc
+from .helpers import (
+    get_frame_rate,
+    nested_dict_set,
+)
+from .logger import parsers_logger as log
+from .db import DB
+from .geometry import ChapterGeometry
+if TYPE_CHECKING:
+    from .scene import Scene
+
+
+
+def get_target_video(scene: Scene) -> ChapterVideo:
+    k_ep = scene['dst']['k_ep']
+    k_ch = scene['dst']['k_ch']
+    if k_ch in OP_ED_CHAPTERS:
+        return DB[k_ch]['video']
+    else:
+        return DB[k_ep]['video']['target'][k_ch]
+
+
+
+def get_video_chapter_frame_count(k_ep: str, k_ch: Chapter) -> int:
+    video_count: str = 0
+
+    if k_ch in OP_ED_CHAPTERS:
+        ch_video = DB[k_ch]['video']
+        scenes: list[Scene] = ch_video.scenes
+        if len(scenes) == 1:
+            if ch_video['count'] != scenes[0]['count']:
+                sys.exit(red(f"consolidate_av_tracks : {k_ep}:{k_ch} todo: correct and remove this as this shall not occur: end"))
+
+        for s in scenes:
+            video_count += s['dst']['count']
+        if ch_video.count != video_count:
+            sys.exit(red(f"consolidate_av_tracks : error: {k_ep}:{k_ch} consolidate has not been done before: why?"))
+        return video_count
+
+    elif k_ch == 'doc':
+        ch_video = DB[k_ep]['video']['target'][k_ch]
+        scenes: list[Scene] = ch_video.scenes
+        for s in scenes:
+            video_count += s['src'].frame_count()
+
+        return video_count
+
+    raise NotImplementedError(":".join((k_ep, k_ch)))
+
+
+
+def create_ch_target_video(k_ep: str, k_ch: Chapter) -> None:
+
+    # ChapterVideo
+    ch_video: ChapterVideo = ChapterVideo(
+        start=0,
+        end=0,
+        count=-1,
+        scenes=[],
+        effects=Effects(),
+        geometry=ChapterGeometry(),
+        avsync=0,
+        silence=0,
+        # Do not define this yet
+        task=None,
+        inputs=None,
+        default_src=VideoSrc(k_ed='', k_ep=k_ep)
+    )
+
+    if k_ch in OP_ED_CHAPTERS:
+        if k_ch in DB:
+            raise ValueError(f"{k_ep}:{k_ch} target video already exists")
+        nested_dict_set(DB, keys=(k_ch, 'video', 'target'), o=ch_video)
+
+    else:
+        if k_ch in DB[k_ep]['video']['target']:
+            raise ValueError(f"{k_ep}:{k_ch} target video already exists")
+        DB[k_ep]['video']['target'][k_ch] = ch_video
+
+
+
+
+def parse_video_target(
+    k_ep: str,
+    config: ConfigParser,
+    k_section,
+) -> None:
+    db_video = DB[k_ep]['video']['target']
+    fps: float = get_frame_rate()
+
+    log.debug(lightcyan(f"parse_video_target: {k_ep}"))
+    k_ed_src: str = ''
+
+    for k_option in config.options(k_section):
+        value_str = config.get(k_section, k_option)
+        value_str = value_str.replace(' ','')
+        log.debug(lightgrey(f"   {k_option} => [{value_str}]"))
+
+        if k_option == 'source':
+            k_ed_src = value_str
+            continue
+
+        # Parse only supported sections
+        if k_option not in EPISODE_CHAPTERS:
+            continue
+        k_ch = k_option
+        create_ch_target_video(k_ep=k_ep, k_ch=k_ch)
+        # pprint(db_video[k_ch])
+        effects: Effects = db_video[k_ch].effects
+        k_ch_ed_src = ''
+        start = 0
+        end = -1
+
+        # Walk through values
+        properties = value_str.split(',')
+        # log.debug(f"\t{k_ep}:{k_chapter}, properties: ", properties)
+        for property in properties:
+
+            if search_start_end := re.search(re.compile(r"(\d+):(-?\d+)"), property):
+                start = int(search_start_end.group(1))
+                end = int(search_start_end.group(2))
+
+            elif search_fadein := re.search(re.compile(r"fadein=([0-9.]+)"), property):
+                chapter_fadein = int(float(search_fadein.group(1)) * fps)
+                effects.append(Effect(name='fadein', fade=chapter_fadein))
+
+            if search_fadeout := re.search(re.compile(r"fadeout=([0-9.]+)"), property):
+                chapter_fadeout = int(float(search_fadeout.group(1)) * fps)
+                effects.append(Effect(name='fadeout', fade=chapter_fadeout))
+
+            if search_k_ed_src := re.search(re.compile(r"ed=([a-z]+[0-9]*)"), property):
+                k_ch_ed_src = search_k_ed_src.group(1)
+
+        ch_video: ChapterVideo = db_video[k_ch]
+        ch_video.start = start
+        ch_video.end = end
+        ch_video.count = (end - start) if end > 0 else -1
+        ch_video.default_src = VideoSrc(
+            k_ed=k_ch_ed_src if k_ch_ed_src else k_ed_src,
+            k_ep=k_ep
+        )
+
+    if k_ed_src is None:
+        raise ValueError(f"error: parse_video_target_section: missing key \'source\' in target file {k_ep}.ini")
+
+
+    for k_ch in NON_CREDIT_CHAPTERS:
+        if k_ch not in db_video:
+            # warn(yellow(f"{k_ep}:{k_ch} is not defined in target video"))
+            # The target will use the chapter defined in the src edition
+            create_ch_target_video(k_ep, k_ch)
+
+        ch_video: ChapterVideo = db_video[k_ch]
+        if not ch_video.default_src.k_ed:
+            ch_video.default_src.k_ed = k_ed_src
+
+
+
+def parse_video_target_g(
+    ch_video: ChapterVideo,
+    config: ConfigParser,
+    k_section: str,
+    k_ch: Chapter,
+) -> None:
+    fps: float = get_frame_rate()
+    k_ep: str = "ep99"
+
+    log.debug(lightcyan(f"parse_video_target_g: {k_ch}"))
+    for k_option in config.options(k_section):
+        value_str = config.get(k_section, k_option)
+        value_str = value_str.replace(' ','')
+        log.debug(f"  {k_option}={value_str}")
+
+        if k_option == 'source':
+            tmp = re.search(re.compile(r"([a-z_0-9]+):(ep[0-9]{2})"), value_str)
+            if tmp is None:
+                sys.exit(f"Error: wrong value for {k_section}:{k_option} [{value_str}]")
+            ch_video.default_src = VideoSrc(k_ed=tmp.group(1), k_ep=tmp.group(2))
+            continue
+
+        start = None
+        end = -1
+
+        # Walk through values
+        properties = value_str.split(',')
+
+        effects: Effects = ch_video.effects
+        for property in properties:
+            if search_start_end := re.search(re.compile(r"(\d+):(-?\d+)"), property):
+                start = int(search_start_end.group(1))
+                end = int(search_start_end.group(2))
+
+            elif result := re.search(re.compile(r"fadeout=([0-9.]+)"), property):
+                chapter_fadeout = int(float(result.group(1)) * fps)
+                effects.append(Effect(name='fadeout', fade=chapter_fadeout))
+
+            elif result := re.search(re.compile(r"fadein=([0-9.]+)"), property):
+                chapter_fadein = int(float(result.group(1)) * fps)
+                effects.append(Effect(name='fadein', fade=chapter_fadein))
+
+
+        ch_video.effects = effects
+        ch_video.start = start
+        ch_video.end = end
+        ch_video.count = (end - start) if end > 0 else -1
+
+# TODO: has been removed, is it used somewhere?
+        # ch_video.k_ep = k_ep
+        # ch_video.k_ch = k_ch
+

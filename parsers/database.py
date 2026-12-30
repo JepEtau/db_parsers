@@ -1,0 +1,291 @@
+from __future__ import annotations
+from collections import OrderedDict
+from pathlib import Path
+from pprint import pformat, pprint
+from typing import Any, Literal, TypedDict
+
+from hytils import lightcyan, lightgrey
+
+from .db import DB
+from .config import get_database_path
+
+from .audio import parse_audio_settings
+from .av_sync import (
+    consolidate_av_tracks,
+    consolidate_av_tracks_g_debut_fin,
+)
+from .credits import (
+    parse_credit_target,
+    parse_generiques,
+    get_credits_dependencies,
+)
+from .directories import parse_directory_settings
+from .dsr import parse_dsr_file
+from .editions import EDITIONS, parse_editions
+from .episode import (
+    parse_episodes_target,
+    get_episode_dependencies,
+    db_init_episodes,
+    parse_episode,
+)
+from .geometry import parse_geometry_file
+from .logger import parsers_logger as log
+from .loop import parse_loop_file
+from .p_print import pprint_episode, pprint_g_debut_fin
+from .replace import parse_replace_file
+from .stabilize import parse_stabilize_file
+from .target_scenes import (
+    consolidate_target_scenes,
+    consolidate_target_scenes_g,
+
+)
+from .video_settings import parse_video_settings
+from .warp import parse_warp_file
+from .types.video import OutputSettings
+from .types.chapter import (
+    CREDIT_CHAPTERS,
+    OP_ED_CHAPTERS,
+    NON_CREDIT_CHAPTERS,
+)
+
+
+class Singleton(type):
+    _instances: dict[Any] = {}
+    def __call__(cls, *args, **kwargs):
+        if cls not in cls._instances:
+            cls._instances[cls] = super(Singleton, cls).__call__(*args, **kwargs)
+        return cls._instances[cls]
+
+
+
+class Db:
+    common: dict
+
+
+class Database(
+    metaclass=Singleton,
+
+):
+    def __init__(self) -> None:
+        self._final_size: tuple[int, int]
+        self.directories : dict[str, str | Path]
+        # self.editions: Editions = Editions()
+        self.out_settings: OutputSettings = OutputSettings()
+
+    @property
+    def final_size(self) -> tuple[int, int]:
+        return self._final_size
+
+    @final_size.setter
+    def final_size(self, size: tuple[int, int]) -> None:
+        self._final_size = size
+
+
+
+class GenericSrc(TypedDict):
+    k_ed: str
+    k_ep: str
+
+
+
+
+
+
+def parse_database(
+    episode: str | int,
+    language: Literal['en', 'fr'] = 'fr',
+    edition: str = '',
+    ignore_av_sync: bool = False,
+    avsync_stats: bool = False,
+    database_path: Path | None = None,
+) -> dict[str, tuple[int]]:
+    """Parse the database for a specified episode
+        - ignore avsync when called by a tool or for stats before aligning AV channels
+        - avsync_stats: to consolidate AV sync only -> ignore geometry, ....
+    """
+    if database_path is not None:
+        database_path = Path(database_path).expanduser()
+        if not database_path.is_dir():
+            raise FileNotFoundError(f"Database directory does not exist: {database_path}")
+        database_path = database_path.resolve()
+    else:
+        database_path = get_database_path()
+
+    k_ep = f"ep{episode:02}" if isinstance(episode, int) else episode
+    log.debug(lightcyan(f"parse database, target: ") + f"{k_ep if k_ep != "ep00" else ''}")
+
+    # Parse and merge dictionaries -> common configuration
+    parse_directory_settings(database_path=database_path)
+    parse_audio_settings(language=language)
+    parse_video_settings()
+    parse_editions()
+
+    # Initialize dictionary for episodes per edition
+    available_editions: list[str] = list(EDITIONS.available())
+    for k in available_editions:
+        db_init_episodes(k_ed=k)
+
+    for k in available_editions:
+        parse_generiques(k_ed=k)
+
+    # Parse targets
+    parse_episodes_target()
+    parse_credit_target()
+
+    # Create a dict of dependencies for generiques
+    dependencies: dict[str, list] = {}
+    for k_chapter_g in CREDIT_CHAPTERS:
+        dependencies_tmp = get_credits_dependencies(k_chapter_g=k_chapter_g)
+        for k, v in dependencies_tmp.items():
+            if k not in dependencies.keys():
+                dependencies[k] = list()
+            dependencies[k] = list(set(dependencies[k] + v))
+    log.debug(lightcyan(f"Dependencies:\n{pformat(dependencies)}"))
+
+    if k_ep != 'ep00':
+        # Parse episode at first (required to generate dependencies)
+        for k in available_editions:
+            log.debug(lightgrey(f"parse {k}:{k_ep}"))
+            parse_episode(k_ed=k, k_ep=k_ep)
+
+        # Get dependencies for this episode
+        dependencies_tmp = get_episode_dependencies(k_ep)
+        # print(lightcyan("dependencies_tmp: "), dependencies_tmp)
+
+    if False:
+        print("parse_episode")
+        print("------------------------------------")
+        pprint(DB[k_ep]['video'].keys())
+        print("------------------------------------")
+        raise
+
+    # Add the reference
+    if language == 'fr':
+        if 'k' not in dependencies:
+            dependencies['k'] = []
+        dependencies['k'].append('ep01')
+
+    # Merge dependencies
+    for k_ed, v in dependencies_tmp.items():
+        if k_ed not in dependencies.keys():
+            dependencies[k_ed] = list()
+        dependencies[k_ed] = list(set(dependencies[k_ed] + v))
+
+    lines = "\n".join(f"    {key:}: {', '.join(deps)}" for key, deps in dependencies.items())
+    print(lightcyan("Dependencies:\n") + lines)
+
+    if edition != '':
+        if edition not in dependencies:
+            dependencies[edition] = list()
+        dependencies[edition].append(k_ep)
+
+    # Parse episodes which are required (dependencies)
+    for k_ed_tmp, v in dependencies.items():
+        for k_ep_tmp in v:
+            if k_ep_tmp == k_ep:
+                # Do not parse this episode another time
+                continue
+            log.debug(lightcyan(f"Parse dependency: {k_ed_tmp}:{k_ep_tmp}"))
+            parse_episode(k_ed=k_ed_tmp, k_ep=k_ep_tmp)
+
+    # Parse other config files for each dependency
+    already_parsed = []
+    for k_ed_tmp, v in dependencies.items():
+        for k_ep_tmp in dependencies[k_ed_tmp]:
+            if k_ep_tmp not in already_parsed:
+                parse_replace_file(k_ep_or_g=k_ep_tmp)
+                parse_loop_file(k_ep=k_ep_tmp)
+                parse_dsr_file(k_ep_or_g=k_ep_tmp)
+                parse_warp_file(k_ep_or_g=k_ep_tmp)
+
+                # parse_geometry_file(k_ep_or_g=k_ep_tmp)
+                # parse_stabilize_configurations(k_ep_or_g=k_ep_tmp)
+                already_parsed.append(k_ep_tmp)
+
+    if edition != '':
+        return None
+
+    # Génériques: debut/fin
+    for k_chapter_g in OP_ED_CHAPTERS:
+        # Replaced frames
+        # parse_replace_file(k_ep_or_g=k_chapter_g)
+
+        # Parameters used to stabilize
+        # parse_stabilize_configurations(k_ep=k_ep, k_ch=k_chapter_g)
+
+        # Create scenes used for the generation
+        consolidate_target_scenes_g(k_ep='', k_ch=k_chapter_g)
+
+        # Consolidate by aligning the A/V tracks of generiques
+        consolidate_av_tracks_g_debut_fin(k_ch=k_chapter_g)
+
+
+    # Consolidate database for the episode ONLY
+    if k_ep != 'ep00':
+    # if k_ep not in ('ep00', 'ep99'):
+        for chapter in NON_CREDIT_CHAPTERS:
+            consolidate_target_scenes(k_ep=k_ep, k_ch=chapter)
+        # print(f"database, parse stabilization: {k_ep}")
+        parse_stabilize_file(k_ep=k_ep)
+
+        for k_chapter_g in ('g_asuivre', 'g_doc'):
+            parse_replace_file(k_ep_or_g=k_chapter_g)
+            parse_dsr_file(k_ep_or_g=k_chapter_g)
+            # parse_stabilize_configurations(k_ep_or_g=k_chapter_g)
+            # consolidate_target_scenes_g(k_ep=k_ep, k_ch=k_chapter_g)
+            # parse_geometry_file(k_ep_or_g=k_chapter_g)
+
+    for k_chapter_g in OP_ED_CHAPTERS:
+        parse_stabilize_file(k_ep=k_ep, k_ch=k_chapter_g)
+
+    # Parse the geometry once all target scenes consolidated because
+    # the geometry refers to the destination and not the source
+    # bc of segment functionnality
+    if k_ep != 'ep00':
+        if not avsync_stats:
+            parse_geometry_file(k_ep_or_g=k_ep)
+        for k_chapter_g in CREDIT_CHAPTERS:
+
+            if k_chapter_g in ('g_doc', 'g_asuivre'):
+                consolidate_target_scenes_g(k_ep=k_ep, k_ch=k_chapter_g)
+            else:
+                parse_geometry_file(k_ep_or_g=k_chapter_g)
+
+            # Parse geometry
+            already_parsed = []
+            for k_ed_tmp, v in dependencies.items():
+                for k_ep_tmp in dependencies[k_ed_tmp]:
+                    if k_ep_tmp not in already_parsed:
+                        parse_geometry_file(k_ep_or_g=k_ep_tmp)
+
+
+    else:
+        for k_chapter_g in OP_ED_CHAPTERS:
+            parse_geometry_file(k_ep_or_g=k_chapter_g)
+
+
+    if ignore_av_sync:
+        return None
+
+    stats: dict[str, Any] | None = None
+    if k_ep != 'ep00':
+        consolidate_av_tracks(k_ep=k_ep)
+        stats = pprint_episode(k_ep=k_ep)
+    else:
+        stats = pprint_g_debut_fin()
+
+    return stats, dependencies
+
+
+
+def get_dependencies(
+    episode: int | str | None = None,
+    chapter: str | None = None,
+    track: Literal['audio', 'video', 'all'] = 'all'
+) -> OrderedDict[str, list]:
+
+    if episode is not None and episode != 0:
+        return get_episode_dependencies(episode, track)
+    else:
+        return get_credits_dependencies(chapter, track)
+
