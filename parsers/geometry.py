@@ -11,6 +11,7 @@ from .db import DB
 from .directories import DIRECTORIES
 from .hash import calc_hash
 from .video_settings import VIDEO_SETTINGS
+from .labels import CHAPTER_NAMES
 
 from .types.geometry import (
     ConvertTo43Params,
@@ -335,7 +336,9 @@ def parse_geometry_file(k_ep_or_g: str, k_ch: Chapter = '') -> None:
             ch_video = DB[k_ep_or_g]['video']
         else:
             if section not in DB[k_ep_or_g]['video']['target']:
-                DB[k_ep_or_g]['video']['target'][section] = ChapterVideo()
+                DB[k_ep_or_g]['video']['target'][section] = ChapterVideo(
+                    label=CHAPTER_NAMES.get(k_ch)
+                )
             ch_video = DB[k_ep_or_g]['video']['target'][section]
 
         # for each option

@@ -9,7 +9,6 @@ from .types.chapter import (
     CREDIT_CHAPTERS,
     NON_CREDIT_CHAPTERS,
     OP_ED_CHAPTERS,
-    CHAPTER_NAMES,
 )
 from .types.episode import (
     ep_key
@@ -174,7 +173,6 @@ __all__ = [
     "CREDIT_CHAPTERS",
     "NON_CREDIT_CHAPTERS",
     "OP_ED_CHAPTERS",
-    "CHAPTER_NAMES",
 
     "ChapterVideo",
     "get_chapter_video",

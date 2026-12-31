@@ -119,7 +119,7 @@ def parse_target_chapter(k_ep: str, k_ch: Chapter) -> list[SrcScene]:
             segment_count: int = -1
 
             _k_ep: str = k_ep
-            k_ed: str = 'j'
+            k_ed: str = ""
             for p in scene_properties:
                 try:
                     k, v = p.split('=')
@@ -198,6 +198,9 @@ def parse_target_chapter(k_ep: str, k_ch: Chapter) -> list[SrcScene]:
                     else:
                         segment_count = int(start_count[1])
 
+            if not k_ed:
+                raise
+
             scene['src'].add_scene(
                 k_ed=k_ed,
                 k_ep=_k_ep,
@@ -207,7 +210,5 @@ def parse_target_chapter(k_ep: str, k_ch: Chapter) -> list[SrcScene]:
                 count=segment_count,
             )
 
-            # todo: use the one defined in video section
-            k_ed = 'j'
 
     return db_scenes

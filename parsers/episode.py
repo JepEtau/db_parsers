@@ -26,6 +26,7 @@ from .scenes import (
     parse_scenes,
     parse_target_scenelist,
 )
+from .labels import CHAPTER_NAMES
 from .video_target import parse_video_target
 
 from .types.audio import AudioSegment, AudioTrack, ChapterAudio
@@ -207,7 +208,7 @@ def parse_episode(k_ed: str, k_ep: str | int):
 
     for k_ch in CHAPTERS:
         if k_ch not in db_video or db_video[k_ch] is None:
-            db_video[k_ch] = ChapterVideo()
+            db_video[k_ch] = ChapterVideo(label=CHAPTER_NAMES.get(k_ch))
 
         ch_video: ChapterVideo = db_video[k_ch]
         ch_video.inputs = Inputs(

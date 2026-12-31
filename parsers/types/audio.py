@@ -1,11 +1,11 @@
 from __future__ import annotations
 from dataclasses import dataclass, field
-from typing import Literal, TypedDict
+from typing import Literal
 from .chapter import Chapter
 
 # unless specified, timestamps and duration are in ms
 
-@dataclass
+@dataclass(slots=True)
 class AudioSrc:
     k_ed: str = ""
     k_ep: str = ""
@@ -74,7 +74,14 @@ class AudioTrack:
 class AudioSettings:
     format: str = "wav"
     language: Literal["fr", "en"] = "fr"
+    ref: dict[str, str] = field(default_factory=dict)
 
     def __str__(self) -> str:
-        return f"        {'format':<16}: {self.format}"
+        return "\n        ".join(
+            [
+                f"        {'format':<16}: {self.format}",
+                f"{'language':<16}: {self.language}",
+                f"{'references':<16}: {self.ref}",
+            ]
+        )
 

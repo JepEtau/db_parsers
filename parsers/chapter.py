@@ -3,6 +3,7 @@ import re
 import sys
 
 from .helpers import get_frame_rate
+from .labels import CHAPTER_NAMES
 
 from .types.effects import Effect, Effects
 from .types.episode import ep_key
@@ -48,7 +49,7 @@ def parse_chapter_sections(
             sys.exit("Error: parse_chapter_sections: start and end values are required for %s in episode file" % (k_ch))
 
         if k_ch not in db_video:
-            db_video[k_ch] = ChapterVideo()
+            db_video[k_ch] = ChapterVideo(label=CHAPTER_NAMES.get(k_ch))
         ch_video: ChapterVideo = db_video[k_ch]
 
         ch_video.start = start

@@ -27,6 +27,7 @@ from .audio import AUDIO_SETTINGS, parse_audio_section
 from .scenes import parse_target_scenelist
 from .video_target import parse_video_target_g
 from .logger import parsers_logger as log
+from .labels import CHAPTER_NAMES
 
 
 def parse_credit_target():
@@ -61,7 +62,6 @@ def parse_credit_target():
             src=None,
             lang=language,
         )
-        ch_audio: ChapterAudio = DB[k_chapter_g]['audio']
 
 
         DB[k_chapter_g]['video'] = ChapterVideo(
@@ -76,6 +76,7 @@ def parse_credit_target():
             task=None,
             inputs=None,
             default_src=VideoSrc,
+            label=CHAPTER_NAMES.get(k_chapter_g),
         )
         ch_video: ChapterVideo = DB[k_chapter_g]['video']
 
@@ -181,7 +182,6 @@ def parse_generiques(k_ed: str):
             # Video
             #----------------------------------------------------
             if k_section == 'video':
-                # if k_chapter_g == 'g_asuivre' and edition=='s':
                 if False:
                     print(lightcyan("---------------- %s, %s:video ----------------" % (k_ed, k_chapter_g)))
 
@@ -229,7 +229,7 @@ def get_credits_dependencies(
         return dependencies
 
     # Audio
-    if track in ('audio', 'all'):
+    if track in ('audio', 'all') and k_chapter_g in OP_ED_CHAPTERS:
         try:
             db_audio: ChapterAudio = DB[k_chapter_g]['audio']
             k_ed_src = db_audio.src.k_ed
@@ -237,6 +237,13 @@ def get_credits_dependencies(
             if k_ed_src not in dependencies.keys():
                 dependencies[k_ed_src] = set()
             dependencies[k_ed_src].add(k_ep_src)
+
+            # Add the reference
+            audio_dep_ed = AUDIO_SETTINGS.ref[AUDIO_SETTINGS.language]
+            if audio_dep_ed not in dependencies.keys():
+                dependencies[audio_dep_ed] = set()
+            dependencies[audio_dep_ed].add(k_ep_src)
+
         except:
             pass
 

@@ -2,6 +2,8 @@ from configparser import ConfigParser
 import logging
 from pathlib import Path
 from pprint import pformat, pprint
+import sys
+import tomllib
 
 from hytils import blue, darkgrey, lightcyan, lightgreen, red, yellow
 
@@ -10,6 +12,7 @@ from .helpers import nested_dict_set
 from .db import DB
 from .directories import DIRECTORIES
 from .logger import parsers_logger as log
+from .editions import EDITIONS
 
 from .types.chapter import Chapter, OP_ED_CHAPTERS
 from .types.episode import ep_no
@@ -18,7 +21,6 @@ from .types.scene import Scene
 
 
 def replace_scene_bounds_(k_ep: str, k_ed: str) -> None:
-    # !!! This is for 'j' edition only
     log.debug(f"[{k_ed}:{k_ep}] Replace scene bounds")
 
     debug: bool = log.isEnabledFor(logging.DEBUG)
@@ -118,16 +120,32 @@ def parse_replace_file(k_ep_or_g:str) -> None:
     if debug:
         print(lightgreen(f"parse_replace_file: {k_ep_or_g}"))
 
+    # Check if automatic replace bound is enabled
+    filepath = DIRECTORIES.config / "common.toml"
+    if not filepath.is_file():
+        sys.exit(f"[E] fichier de configuration manquant: {filepath}")
+    try:
+        with filepath.open("rb") as file:
+            data = tomllib.load(file)
+    except (OSError, tomllib.TOMLDecodeError) as exc:
+        sys.exit(
+            f"[E] parse_replace_file: "
+            f"fichier de configuration erroné: {filepath}\n{exc}"
+        )
+    auto_replace_bound_editions = data.get("replace", {}).get("auto_replace_bounds", [])
+
     # Open configuration file
     filepath: Path = DIRECTORIES.config / k_ep_or_g / f"{k_ep_or_g}_replace.ini"
     if not filepath.exists():
-        # print(f"warning: {filepath} does not exist, ignore")
-        if (
-            not k_ep_or_g.startswith("g_")
-            and ep_no(k_ep_or_g) < 40
-        ):
-            replace_scene_bounds_(k_ep=k_ep_or_g, k_ed='j')
-        return
+        # It doesn't exists, but do auto replace for the editions that need it
+        for k_ed in EDITIONS.available():
+            if (
+                not k_ep_or_g.startswith("g_")
+                and ep_no(k_ep_or_g) < 99
+                and k_ed in auto_replace_bound_editions
+            ):
+                replace_scene_bounds_(k_ep=k_ep_or_g, k_ed=k_ed)
+            return
 
     # Parse the file
     config = ConfigParser()
@@ -174,16 +192,10 @@ def parse_replace_file(k_ep_or_g:str) -> None:
                 if t > len(replace_list):
                     raise(red(f" circular reference"))
 
-        # if verbose:
-        #     if not k_ep_or_g.startswith("g_") and k_ed == "j" and k_chapter == 'episode':
-        #         scenes: list[Scene] = db[k_ep]['video'][k_ed][k_chapter]['scenes']
-        #         for s in scenes:
-        #             pprint(s["replace"])
-
         if (
             not k_ep_or_g.startswith("g_")
-            and k_ed == 'j'
-            and ep_no(k_ep) < 40
+            and ep_no(k_ep) < 99
+            and k_ed in auto_replace_bound_editions
         ):
             print(yellow(f"replace bound:"), k_ep_or_g)
             replace_scene_bounds_(k_ep=k_ep_or_g, k_ed=k_ed)
@@ -203,7 +215,6 @@ def get_replaced_frames(db, k_ep, k_chapter) -> dict:
         db_video = db[k_chapter]['video']
         if verbose:
             pprint(db_video)
-            # pprint(db['ep11']['video']['s'])
     else:
         db_video = db[k_ep]['video']['target'][k_chapter]
 

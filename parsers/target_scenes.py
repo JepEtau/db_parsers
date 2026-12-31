@@ -10,6 +10,7 @@ from .audio import AUDIO_SETTINGS
 from .geometry import parse_geometry_file
 from .helpers import get_frame_rate
 from .scene import scene_no_str
+from .labels import CHAPTER_NAMES
 
 from .types.audio import ChapterAudio
 from .types.chapter import Chapter, OP_ED_CHAPTERS, CREDIT_CHAPTERS
@@ -78,8 +79,8 @@ def consolidate_target_scenes(k_ep: int | str, k_ch: Chapter) -> None:
         raise ValueError(red(f"error: consolidate_target_scenes: no scenes in {k_ep}:{k_ch}"))
 
     # Append scenes from src and sort
-    # Let's use the reference edition for FR or EN language
-    k_ed_ref: str = 'f' if AUDIO_SETTINGS.language == 'en' else 'k'
+    # Let's use the reference edition depending on the language
+    k_ed_ref: str = AUDIO_SETTINGS.ref[AUDIO_SETTINGS.language]
     if k_ch == 'episode':
         scene_count: int = len(DB[k_ep]['video'][k_ed_ref][k_ch].scenes)
         log.debug(f"[{k_ep}:{k_ch}] Reference edition has {scene_count} scenes")
@@ -139,8 +140,7 @@ def consolidate_target_scenes(k_ep: int | str, k_ch: Chapter) -> None:
         pprint(ch_video)
 
     # Consolidate each scene
-    # TODO use audio source as ref
-    k_ed_ref: str = 'f' if AUDIO_SETTINGS.language == 'en' else 'k'
+    k_ed_ref: str = AUDIO_SETTINGS.ref[AUDIO_SETTINGS.language]
     log.debug(f"Reference for {k_ep}:{k_ch}: {k_ed_ref}:{k_ep}:{k_ch}")
     ref_scenes: list[Scene] = DB[k_ep]['video'][k_ed_ref][k_ch].scenes
     add_ref: bool = True
@@ -260,6 +260,7 @@ def consolidate_target_scenes_g(k_ep: int | str, k_ch: Chapter) -> None:
             # task: ProcessingTask
             # inputs: Inputs
             # default_src: VideoSrc
+            label=CHAPTER_NAMES.get(k_ch)
         )
         ch_video = DB[k_ep]['video']['target'][k_ch]
         log.debug(lightgrey(f"consolidate_target_scenes_g: {k_ep}:{k_ch}"))
@@ -273,6 +274,7 @@ def consolidate_target_scenes_g(k_ep: int | str, k_ch: Chapter) -> None:
         DB[k_ep]['video']['target'][k_ch] = ChapterVideo(
             start=ms_to_frame(ch_audio.start, fps),
             count=ch_audio.count,
+            label=CHAPTER_NAMES.get(k_ch)
         )
         ch_video = DB[k_ep]['video']['target'][k_ch]
 
@@ -280,7 +282,7 @@ def consolidate_target_scenes_g(k_ep: int | str, k_ch: Chapter) -> None:
     target_scene_nos = ([s['no'] for s in ch_video.scenes])
 
     # Append scenes from src and sort
-    k_ed_ref: str = 'f' if AUDIO_SETTINGS.language == 'en' else 'k'
+    k_ed_ref: str = AUDIO_SETTINGS.ref[AUDIO_SETTINGS.language]
     if k_ch in OP_ED_CHAPTERS:
         k_ep_ref: str = DB[k_ch]['audio'].src.k_ep
         scene_count: int = len(DB[k_ep_ref]['video'][k_ed_ref][k_ch].scenes)

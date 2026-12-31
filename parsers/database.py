@@ -29,6 +29,7 @@ from .episode import (
     parse_episode,
 )
 from .geometry import parse_geometry_file
+from .labels import parse_chapter_names
 from .logger import parsers_logger as log
 from .loop import parse_loop_file
 from .p_print import pprint_episode, pprint_g_debut_fin
@@ -117,6 +118,7 @@ def parse_database(
     # Parse and merge dictionaries -> common configuration
     parse_directory_settings(database_path=database_path)
     parse_audio_settings(language=language)
+    parse_chapter_names(language=language)
     parse_video_settings()
     parse_editions()
 
@@ -140,7 +142,7 @@ def parse_database(
             if k not in dependencies.keys():
                 dependencies[k] = list()
             dependencies[k] = list(set(dependencies[k] + v))
-    log.debug(lightcyan(f"Dependencies:\n{pformat(dependencies)}"))
+    log.debug(lightcyan(f"Credit dependencies:\n{pformat(dependencies)}"))
 
     if k_ep != 'ep00':
         # Parse episode at first (required to generate dependencies)
@@ -150,20 +152,6 @@ def parse_database(
 
         # Get dependencies for this episode
         dependencies_tmp = get_episode_dependencies(k_ep)
-        # print(lightcyan("dependencies_tmp: "), dependencies_tmp)
-
-    if False:
-        print("parse_episode")
-        print("------------------------------------")
-        pprint(DB[k_ep]['video'].keys())
-        print("------------------------------------")
-        raise
-
-    # Add the reference
-    if language == 'fr':
-        if 'k' not in dependencies:
-            dependencies['k'] = []
-        dependencies['k'].append('ep01')
 
     # Merge dependencies
     for k_ed, v in dependencies_tmp.items():

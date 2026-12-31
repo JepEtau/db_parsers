@@ -74,6 +74,7 @@ class ChapterVideo:
 
     filters: dict[str, dict[TaskName, Filter]] = field(default_factory=dict)
 
+    label: str = ""
 
 
 @dataclass

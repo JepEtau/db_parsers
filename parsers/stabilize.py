@@ -358,10 +358,3 @@ def parse_stabilize_file(k_ep: str, k_ch: Chapter = '') -> None:
 
             if verbose:
                 pprint(scene['stabilize'])
-                # if k_ed == 'f' and scene['no'] == 23:
-                #     sys.exit()
-
-
-    # if k_ep_or_g == "ep01":
-    #     pprint(scene)
-    #     sys.exit("parsed")

@@ -98,8 +98,20 @@ def parse_audio_settings(language: Literal["fr", "en"]) -> AudioSettings:
         )
 
     settings = data.get("common", {})
+    if not isinstance(settings, dict):
+        sys.exit(f"[E] parse_audio_settings: section [common] invalide: {filepath}")
 
-    loaded = AudioSettings(format=settings.get("format", "wav"))
+    ref: dict[str, str] = {
+        lang: cfg["ref_edition"]
+        for lang, cfg in settings.items()
+        if isinstance(cfg, dict) and isinstance(cfg.get("ref_edition"), str)
+    }
+
+    loaded = AudioSettings(
+        format=settings.get("format", "wav"),
+        language=language,
+        ref=ref,
+    )
     AUDIO_SETTINGS._set(loaded)
     if log.isEnabledFor(logging.DEBUG):
         log.debug(lightcyan("Audio settings:\n") + str(AUDIO_SETTINGS))

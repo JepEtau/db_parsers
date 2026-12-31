@@ -35,22 +35,4 @@ NON_CREDIT_CHAPTERS: tuple[Chapter, ...] = tuple(
 )
 
 
-CHAPTER_NAMES: dict[str, tuple[str]] = {
-    'en': [
-        "Opening credits",
-        "Previously...",
-        "Episode",
-        "To follow...",
-        "Documentary",
-        "End credits",
-    ],
-    'fr': [
-        "Générique de début",
-        "Précédemment...",
-        "Episode",
-        "A suivre...",
-        "Documentaire",
-        "Générique de fin",
-    ],
-}
 

@@ -19,6 +19,7 @@ from .helpers import (
     get_frame_rate,
     nested_dict_set,
 )
+from .labels import CHAPTER_NAMES
 from .logger import parsers_logger as log
 from .db import DB
 from .geometry import ChapterGeometry
@@ -80,7 +81,8 @@ def create_ch_target_video(k_ep: str, k_ch: Chapter) -> None:
         # Do not define this yet
         task=None,
         inputs=None,
-        default_src=VideoSrc(k_ed='', k_ep=k_ep)
+        default_src=VideoSrc(k_ed='', k_ep=k_ep),
+        label=CHAPTER_NAMES.get(k_ch),
     )
 
     if k_ch in OP_ED_CHAPTERS:
